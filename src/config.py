@@ -1,8 +1,8 @@
 import torch
 
 DATA_PATH = "data/2023_Oct_dataset_v2.csv"
-SEQ_LENGTH = 20  # forecast up to X months
-HORIZON = 20  # Maximum horizon for sequences (months)
+SEQ_LENGTH = 12  # forecast up to X months
+HORIZON = 12  # Maximum horizon for sequences (months)
 N_STAGES = 4    # delinquency stages
 BATCH_SIZE = 64
 LEARNING_RATE = 0.002

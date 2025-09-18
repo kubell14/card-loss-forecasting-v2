@@ -5,13 +5,98 @@ from torch.utils.data import Dataset
 import torch
 from config import *
 
-def create_stratified_sequence_dataset(X, y, mask, stage_names, target_distribution=None):
+def make_multi_horizon_sequence_samples(
+    df, feature_cols, label_col='risk_stage_num',
+    account_col='cc_account_id', time_col='Month on Book',
+    forecast_horizon=12, mask_value=99
+):
+    print("\n🔮 CREATING MULTI-HORIZON SEQUENCE SAMPLES")
+    print("="*60)
+    all_samples = []
+    for acct_id, group in df.groupby(account_col):
+        group = group.sort_values(time_col).reset_index(drop=True)
+        n = len(group)
+        for idx in range(n - 1):
+            future_labels = group.iloc[idx+1:idx+1+forecast_horizon][label_col].values
+            if len(future_labels) < 1:
+                continue
+            features = group.iloc[:idx+1][feature_cols].values              # [seq_len, feature_dim]
+            padded = np.full(forecast_horizon, mask_value, dtype=int)
+            padded[:len(future_labels)] = future_labels
+
+            # Enforce absorbing state: after first charged-off (3), pad with mask_value
+            absorbed = False
+            for t in range(forecast_horizon):
+                if absorbed:
+                    padded[t] = mask_value  # Mask out after charge-off
+                elif padded[t] == 3:
+                    absorbed = True
+                    # Keep first charged-off as 3 (valid)
+
+            mask = (padded != mask_value).astype(np.float32)               # <-- MASK IS BUILT HERE
+            sample = {
+                'features': features,
+                'targets': padded,
+                'mask': mask,                                              # <-- AND IS ADDED HERE
+                'metadata': {
+                    'cc_account_id': acct_id,
+                    'origin_mob': group.iloc[idx][time_col]
+                }
+            }
+            all_samples.append(sample)
+    return all_samples
+
+def stratified_split(X, Y, mask, metadata, target_distribution, validation_split=0.2, random_state=42):
+
+    print("\n🎯 CREATING STRATIFIED SEQUENCE DATASET")
+    print("="*60)
+
+    # Example: stratify on first future available target for each row
+    sample_classes = {}
+    for idx, targets in enumerate(Y):
+        valid_idx = np.where(mask[idx] == 1)[0]
+        if len(valid_idx) > 0:
+            first_valid = valid_idx[0]
+            label = targets[first_valid]
+            sample_classes.setdefault(label, []).append(idx)
+    # Now sample according to target_distribution (dict: {class_val: pct})
+    selected_indices = []
+    total_samples = min(100_000, X.shape[0])
+    np.random.seed(random_state)
+    for label, pct in target_distribution.items():
+        n_samples = int(total_samples * pct)
+        indices = sample_classes.get(label, [])
+        if len(indices) >= n_samples:
+            chosen = np.random.choice(indices, n_samples, replace=False)
+        else:
+            chosen = np.random.choice(indices, n_samples, replace=True)
+        selected_indices.extend(chosen)
+    np.random.shuffle(selected_indices)
+    # Train/Val split by account_id in metadata
+    split_accounts = metadata.iloc[selected_indices]['cc_account_id'].unique()
+    np.random.seed(random_state)
+    val_accounts = np.random.choice(split_accounts, int(len(split_accounts)*validation_split), replace=False)
+    train_accounts = np.setdiff1d(split_accounts, val_accounts)
+    idx = np.array(selected_indices)
+    train_idx = metadata.iloc[idx][metadata.iloc[idx]['cc_account_id'].isin(train_accounts)].index.values
+    val_idx = metadata.iloc[idx][metadata.iloc[idx]['cc_account_id'].isin(val_accounts)].index.values
+    result = {
+        'train': (X[train_idx], Y[train_idx], mask[train_idx]),
+        'val': (X[val_idx], Y[val_idx], mask[val_idx]),
+        'train_indices': train_idx,
+        'val_indices': val_idx
+    }
+    return result
+
+def create_stratified_sequence_dataset(X, y, mask, metadata, target_distribution=None, validation_split=0.2, random_state=42):
     """
     Create stratified dataset based on terminal account states with proper temporal weighting
     """
     print("\n🎯 CREATING STRATIFIED SEQUENCE DATASET")
     print("="*60)
-    
+
+    stage_names = ['Current', 'Early Delinquent', 'Delinquent', 'Charged-off']
+
     if target_distribution is None:
         # Balanced distribution: equal representation of terminal states
         target_distribution = {
@@ -45,8 +130,9 @@ def create_stratified_sequence_dataset(X, y, mask, stage_names, target_distribut
     # Calculate target sample sizes
     total_target_sequences = min(50000, total_sequences)  # Cap for memory
     target_samples = {}
-    for class_name, target_pct in target_distribution.items():
-        target_samples[class_name] = int(total_target_sequences * target_pct)
+    for idx, target_pct in target_distribution.items():
+        class_name = stage_names[idx]
+        target_samples[class_name] = int(total_target_sequences * float(target_pct))
     
     print(f"\nTarget sequence distribution ({total_target_sequences} total):")
     for class_name, target_count in target_samples.items():
@@ -54,18 +140,18 @@ def create_stratified_sequence_dataset(X, y, mask, stage_names, target_distribut
     
     # Sample from each class
     balanced_indices = []
-    np.random.seed(42)
-    
+    np.random.seed(random_state)
+
     for class_name, target_count in target_samples.items():
         available_indices = sequence_classes[class_name]
         
-        if len(available_indices) >= target_count:
+        if len(available_indices) >= int(target_count):
             # Subsample if we have enough
-            sampled = np.random.choice(available_indices, size=target_count, replace=False)
+            sampled = np.random.choice(available_indices, size=int(target_count), replace=False)
         else:
             # Oversample if we don't have enough
             if len(available_indices) > 0:
-                sampled = np.random.choice(available_indices, size=target_count, replace=True)
+                sampled = np.random.choice(available_indices, size=int(target_count), replace=True)
                 print(f"  ⚠️  {class_name}: Oversampled from {len(available_indices)} to {target_count}")
             else:
                 print(f"  ❌ {class_name}: No sequences available")
@@ -100,8 +186,23 @@ def create_stratified_sequence_dataset(X, y, mask, stage_names, target_distribut
     for class_name, count in balanced_classes.items():
         pct = count / len(X_balanced) * 100
         print(f"  {class_name}: {count} ({pct:.1f}%)")
-    
-    return X_balanced, y_balanced, mask_balanced
+
+    # Split data into training and validation sets by account_id to prevent leakage
+    # Use account_ids from metadata for X_balanced
+    balanced_account_ids = metadata.iloc[balanced_indices]['cc_account_id'].values
+    unique_accounts = np.unique(balanced_account_ids)
+    np.random.seed(random_state)
+    val_accounts = np.random.choice(unique_accounts, size=int(len(unique_accounts) * validation_split), replace=False)
+    train_accounts = np.setdiff1d(unique_accounts, val_accounts)
+
+    train_idx = np.where(np.isin(balanced_account_ids, train_accounts))[0]
+    val_idx = np.where(np.isin(balanced_account_ids, val_accounts))[0]
+
+    result = {
+        'train': (X_balanced[train_idx], y_balanced[train_idx], mask_balanced[train_idx]),
+        'val': (X_balanced[val_idx], y_balanced[val_idx], mask_balanced[val_idx])
+    }
+    return result
 
 def create_multistate_sequences(
     df: pd.DataFrame,
@@ -147,7 +248,7 @@ def create_multistate_sequences(
     
     n_states = len(STATE_MAPPING)
     state_names = list(STATE_MAPPING.keys())
-    absorbing_states = {'Charged-off', 'Paid-off'} & set(state_names)
+    absorbing_states = {'Charged-off'}
     
     print(f"State space: {STATE_MAPPING}")
     print(f"Absorbing states: {absorbing_states}")
@@ -320,6 +421,19 @@ class MultiStateDataset(Dataset):
     def __getitem__(self, idx):
         return self.X[idx], self.y[idx], self.mask[idx]
 
+class MultiHorizonSequenceDataset(torch.utils.data.Dataset):
+    def __init__(self, samples, indices):
+        self.samples = [samples[i] for i in indices]
+    def __len__(self):
+        return len(self.samples)
+    def __getitem__(self, idx):
+        s = self.samples[idx]
+        return (
+            torch.tensor(s['features'], dtype=torch.float32),   # [seq_len, feature_dim]
+            torch.tensor(s['targets'], dtype=torch.long),       # [horizon]
+            torch.tensor(s['mask'], dtype=torch.float32),       # [horizon]
+            s['metadata']
+        )
 
 class MaskedCrossEntropyLoss(torch.nn.Module):
     """Cross-entropy loss that respects masking and handles class imbalance"""
