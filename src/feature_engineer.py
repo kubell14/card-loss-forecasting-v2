@@ -473,4 +473,4 @@ def engineer_features(df, macro_df=None, label_col="delinquency_bucket", top_k=N
         scaler = None
         print("✅ Features prepared for validation data (robust scaler will be applied separately)")
 
-    return df, selected_features, scaler
+    return df, selected_features, scaler, computed_transition_matrix

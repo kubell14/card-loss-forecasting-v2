@@ -13,6 +13,7 @@ def make_multi_horizon_sequence_samples(
     print("\n🔮 CREATING MULTI-HORIZON SEQUENCE SAMPLES")
     print("="*60)
     all_samples = []
+
     for acct_id, group in df.groupby(account_col):
         group = group.sort_values(time_col).reset_index(drop=True)
         n = len(group)
@@ -20,7 +21,16 @@ def make_multi_horizon_sequence_samples(
             future_labels = group.iloc[idx+1:idx+1+forecast_horizon][label_col].values
             if len(future_labels) < 1:
                 continue
-            features = group.iloc[:idx+1][feature_cols].values              # [seq_len, feature_dim]
+            # Features: up to idx+1 rows (history up to this point)
+            features = group.iloc[:idx+1][feature_cols].values  # [seq_len, feature_dim]
+            seq_len, n_features = features.shape
+            # Pad features to [forecast_horizon, n_features]
+            if seq_len < forecast_horizon:
+                pad_features = np.zeros((forecast_horizon - seq_len, n_features), dtype=features.dtype)
+                features_padded = np.vstack([features, pad_features])
+            else:
+                features_padded = features[:forecast_horizon, :]
+
             padded = np.full(forecast_horizon, mask_value, dtype=int)
             padded[:len(future_labels)] = future_labels
 
@@ -33,17 +43,75 @@ def make_multi_horizon_sequence_samples(
                     absorbed = True
                     # Keep first charged-off as 3 (valid)
 
-            mask = (padded != mask_value).astype(np.float32)               # <-- MASK IS BUILT HERE
+            mask = (padded != mask_value).astype(np.float32)
             sample = {
-                'features': features,
+                'features': features_padded,  # always [forecast_horizon, n_features]
                 'targets': padded,
-                'mask': mask,                                              # <-- AND IS ADDED HERE
+                'mask': mask,
                 'metadata': {
                     'cc_account_id': acct_id,
                     'origin_mob': group.iloc[idx][time_col]
                 }
             }
             all_samples.append(sample)
+    return all_samples
+
+def make_multi_horizon_sequence_samples_fixed(
+    df, feature_cols, label_col='risk_stage_num',
+    account_col='cc_account_id', time_col='Month on Book',
+    forecast_horizon=12, mask_value=99, feature_padding_value=7.5
+):
+    """Fixed version that uses proper feature padding to prevent data leakage"""
+    all_samples = []
+    
+    for acct_id, group in df.groupby(account_col):
+        group = group.sort_values(time_col).reset_index(drop=True)
+        n = len(group)
+        for idx in range(n - 1):
+            future_labels = group.iloc[idx+1:idx+1+forecast_horizon][label_col].values
+            if len(future_labels) < 1:
+                continue
+            
+            # Features: up to idx+1 rows (history up to this point)
+            features = group.iloc[:idx+1][feature_cols].values  # [seq_len, feature_dim]
+            seq_len, n_features = features.shape
+            
+            # ✅ FIX: Use feature_padding_value instead of zeros to prevent data leakage
+            if seq_len < forecast_horizon:
+                pad_features = np.full((forecast_horizon - seq_len, n_features), 
+                                     feature_padding_value, dtype=features.dtype)
+                features_padded = np.vstack([features, pad_features])
+            else:
+                features_padded = features[:forecast_horizon, :]
+
+            # Initialize targets with mask value
+            padded = np.full(forecast_horizon, mask_value, dtype=int)
+            mask = np.zeros(forecast_horizon, dtype=int)
+            
+            # Fill in actual future labels first
+            for t in range(min(len(future_labels), forecast_horizon)):
+                padded[t] = future_labels[t]
+                mask[t] = 1  # Valid timestep
+            
+            # Then apply absorbing state logic: after first charged-off (3), all subsequent become charged-off
+            absorbed = False
+            for t in range(forecast_horizon):
+                if mask[t] == 1:  # Only for valid timesteps
+                    if absorbed:
+                        padded[t] = 3  # Absorbing state
+                    elif padded[t] == 3:
+                        absorbed = True  # Start absorbing from next timestep
+                    
+            all_samples.append({
+                'features': features_padded,  # [forecast_horizon, n_features]
+                'targets': padded,           # [forecast_horizon]
+                'mask': mask,               # [forecast_horizon]
+                'metadata': {
+                    'cc_account_id': acct_id,
+                    'origin_mob': group.iloc[idx][time_col]
+                }
+            })
+    
     return all_samples
 
 def stratified_split(X, Y, mask, metadata, target_distribution, validation_split=0.2, random_state=42):
