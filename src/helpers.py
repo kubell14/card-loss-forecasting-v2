@@ -16,14 +16,14 @@ def read_data(file_path):
     """Load the input CSV data."""
     return pd.read_csv(file_path)
 
-def load_and_prepare_data(file_path):
+def load_and_prepare_data(data_df):
     """
     Clean the DataFrame:
     - Sort by account and date
     - Drops columns with too many missing values (threshold is settable)
     - Fills numeric columns' missing values (with zero by default)
     """
-    df = read_data(file_path)
+    df = data_df
 
     # Sort by account and date
     df = df.sort_values(['cc_account_id', 'Month on Book'])
@@ -69,6 +69,14 @@ def load_and_prepare_data(file_path):
     }
     df["risk_stage"] = df['delinquency_bucket'].map(bucket_to_stage)
 
+    # Create calendar_month for temporal forecasting (if measurement_date exists)
+    if 'measurement_date' in df.columns:
+        # Convert to datetime if not already
+        if not pd.api.types.is_datetime64_any_dtype(df['measurement_date']):
+            df['measurement_date'] = pd.to_datetime(df['measurement_date'], errors='coerce')
+        
+        # Extract month (1-12) as a feature
+        df['calendar_month'] = df['measurement_date'].dt.month
     
     return df
 

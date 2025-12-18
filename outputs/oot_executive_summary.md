@@ -5,15 +5,15 @@
 =====================================
 
 ### Model Performance Overview
-- **Overall Accuracy**: 86.1%
-- **Charge-off Detection AUC**: 0.965
-- **Total Observations**: 335,069
+- **Overall Accuracy**: 61.4%
+- **Charge-off Detection AUC**: 0.969
+- **Total Observations**: 7,324,751
 - **Evaluation Period**: 2024-01 to 2024-07 (7 months)
 
 ### Key Business Metrics
-- **Final Charge-off Rate**: 8.3% actual vs 6.4% predicted
-- **Charge-off Prediction Error**: 1.9 percentage points
-- **Trend Correlation**: 0.956
+- **Final Charge-off Rate**: 10.2% actual vs 10.8% predicted
+- **Charge-off Prediction Error**: 0.6 percentage points
+- **Trend Correlation**: 0.890
 - **Model Calibration**: Well Calibrated
 
 ## Detailed Performance Analysis
@@ -22,43 +22,43 @@
 ### Class-wise Performance
 
 **Current**:
-- Precision: 0.956
-- Recall: 0.912
-- F1-Score: 0.933
-- Support: 300,286 observations
+- Precision: 0.961
+- Recall: 0.650
+- F1-Score: 0.775
+- Support: 6,380,122 observations
 
 **Early Delinquent**:
-- Precision: 0.149
-- Recall: 0.207
-- F1-Score: 0.173
-- Support: 14,965 observations
+- Precision: 0.077
+- Recall: 0.145
+- F1-Score: 0.101
+- Support: 400,431 observations
 
 **Delinquent**:
-- Precision: 0.421
-- Recall: 0.577
-- F1-Score: 0.487
-- Support: 15,192 observations
+- Precision: 0.106
+- Recall: 0.454
+- F1-Score: 0.172
+- Support: 403,264 observations
 
 **Charged-off**:
-- Precision: 0.408
-- Recall: 0.633
-- F1-Score: 0.496
-- Support: 4,626 observations
+- Precision: 0.209
+- Recall: 0.796
+- F1-Score: 0.331
+- Support: 140,934 observations
 
 
 ### Risk State Trend Analysis
 **Current State (Reverse Cumulative)**:
 - Shows portfolio health degradation over time
-- Final percentage: 77.6% actual vs 66.4% predicted
+- Final percentage: 72.6% actual vs 34.0% predicted
 
 **Early Delinquent (Cumulative)**:
-- Final percentage: 15.3% actual vs 28.4% predicted
+- Final percentage: 18.5% actual vs 54.6% predicted
 
 **Delinquent (Cumulative)**:
-- Final percentage: 12.2% actual vs 18.3% predicted
+- Final percentage: 14.4% actual vs 61.4% predicted
 
 **Charged-off (Cumulative)**:
-- Final percentage: 8.3% actual vs 6.4% predicted
+- Final percentage: 10.2% actual vs 10.8% predicted
 - This represents the ultimate business risk metric
 
 ## Model Validation Results
@@ -88,6 +88,6 @@
 3. **Model Refresh**: Plan quarterly retraining with expanded datasets
 
 ---
-**Report Generated**: 2025-10-07 13:45:30
+**Report Generated**: 2025-10-09 20:37:25
 **Model Version**: Credit Risk Forecasting v3.0
-**Validation Type**: Out-of-Time Testing on 85,452 accounts
+**Validation Type**: Out-of-Time Testing on 1,875,725 accounts

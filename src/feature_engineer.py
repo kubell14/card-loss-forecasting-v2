@@ -422,7 +422,7 @@ def engineer_features(df, macro_df=None, label_col="delinquency_bucket", top_k=N
     
     # 6. Select features
     numeric_features = df.select_dtypes(include=[np.number]).columns.tolist()
-    exclude_cols = ["cc_account_id", "Month on Book", "delinquency_bucket", "calendar_month", "risk_stage_num", "max_delinquency_days_to_date"]
+    exclude_cols = ["cc_account_id", "delinquency_bucket", "risk_stage_num", "max_delinquency_days_to_date", "Month on Book", "calendar_month"]
     numeric_features = [f for f in numeric_features if f not in exclude_cols]
     
     print(f"📊 Total features before selection: {len(numeric_features)}")
