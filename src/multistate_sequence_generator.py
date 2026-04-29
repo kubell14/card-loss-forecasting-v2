@@ -274,7 +274,7 @@ def create_stratified_sequence_dataset(X, y, mask, metadata, target_distribution
 
 def create_multistate_sequences(
     df: pd.DataFrame,
-    max_horizon: int = {HORIZON},
+    max_horizon: int = HORIZON,
     feature_cols: List[str] = None,
     account_col: str = "cc_account_id",
     time_col: str = "Month on Book",
